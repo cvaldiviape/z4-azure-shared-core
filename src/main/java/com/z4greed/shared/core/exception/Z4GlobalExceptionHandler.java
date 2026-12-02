@@ -2,11 +2,14 @@ package com.z4greed.shared.core.exception;
 
 import com.z4greed.shared.core.dto.ResponseDto;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -21,25 +24,33 @@ public class Z4GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ResponseDto<Map<String, String>>> handleValidationException(MethodArgumentNotValidException exception) {
         Map<String, String> mapValidationErrors = new LinkedHashMap<>();
-        exception.getBindingResult().getFieldErrors().forEach(fieldError -> mapValidationErrors.putIfAbsent(
-                fieldError.getField(),
-                Objects.requireNonNullElse(fieldError.getDefaultMessage(), INVALID_VALUE)));
+        List<FieldError> listFieldErrors = exception.getBindingResult().getFieldErrors();
+        listFieldErrors.forEach(fieldError -> {
+            String field = fieldError.getField();
+            String defaultMessage = fieldError.getDefaultMessage();
+            String message = Objects.requireNonNullElse(defaultMessage, INVALID_VALUE);
+            mapValidationErrors.putIfAbsent(field, message);
+        });
 
-        return toResponse(CoreErrorCode.VALIDATION_ERROR, CoreErrorCode.VALIDATION_ERROR.getMessage(), mapValidationErrors);
+        String validationMessage = CoreErrorCode.VALIDATION_ERROR.getMessage();
+        return toResponse(CoreErrorCode.VALIDATION_ERROR, validationMessage, mapValidationErrors);
     }
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ResponseDto<Void>> handleBusinessException(BusinessException exception) {
-        return toResponse(exception.getErrorCode(), exception.getMessage(), null);
+        ErrorCode errorCode = exception.getErrorCode();
+        String message = exception.getMessage();
+        return toResponse(errorCode, message, null);
     }
 
     private static <T> ResponseEntity<ResponseDto<T>> toResponse(ErrorCode errorCode, String message, T data) {
+        HttpStatus httpStatus = errorCode.getHttpStatus();
         ResponseDto<T> responseDto = ResponseDto.<T>builder()
                 .code(errorCode.name())
-                .statusCode(errorCode.getHttpStatus().value())
+                .statusCode(httpStatus.value())
                 .message(message)
                 .data(data)
                 .build();
-        return ResponseEntity.status(errorCode.getHttpStatus()).body(responseDto);
+        return ResponseEntity.status(httpStatus).body(responseDto);
     }
 }
